@@ -91,11 +91,13 @@ RUN mkdir -p /tmp/libdns-leaseweb
 COPY ./caddy-dns-leaseweb /tmp/caddy-dns-leaseweb/
 COPY ./libdns-leaseweb /tmp/libdns-leaseweb/
 
-RUN xcaddy build v2.11.9 \
+RUN xcaddy build \
     --with github.com/caddy-dns/leaseweb=/tmp/caddy-dns-leaseweb \
     --with github.com/libdns/leaseweb=/tmp/libdns-leaseweb
 
 FROM caddy:alpine
+
+RUN apk add --no-cache nss-tools
 
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 ```
@@ -109,7 +111,7 @@ If you want to change/develop code, just edit the code in the local `./caddy-dns
 For iterative development you can also `docker run --rm -it -v ./caddy-dns-leaseweb:/tmp/caddy-dns-leaseweb -v ./libdns-leaseweb:/tmp/libdns-leaseweb caddy:builder-alpine` and then use
 
 ```shell
-xcaddy build v2.11.9 \
+xcaddy build \
     --with github.com/caddy-dns/leaseweb=/tmp/caddy-dns-leaseweb \
     --with github.com/libdns/leaseweb=/tmp/libdns-leaseweb
 ```
