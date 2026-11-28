@@ -1,17 +1,20 @@
+// Package leaseweb registers the Leaseweb DNS provider with Caddy.
 package leaseweb
 
 import (
+	"fmt"
+
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
 	"github.com/libdns/leaseweb"
+	"github.com/libdns/libdns"
 )
 
-// Provider wraps the provider implementation as a Caddy module.
+// Provider manages DNS records with Leaseweb. The API key may contain
+// Caddy environment placeholders such as {env.LEASEWEB_API_KEY}.
 type Provider struct{ *leaseweb.Provider }
 
-func init() {
-	caddy.RegisterModule(Provider{})
-}
+func init() { caddy.RegisterModule(Provider{}) }
 
 // CaddyModule returns the Caddy module information.
 func (Provider) CaddyModule() caddy.ModuleInfo {
@@ -21,52 +24,70 @@ func (Provider) CaddyModule() caddy.ModuleInfo {
 	}
 }
 
-// TODO: This is just an example. Useful to allow env variable placeholders; update accordingly.
-// Provision sets up the module. Implements caddy.Provisioner.
+// Provision fills in API key placeholders and checks that a key is set.
 func (p *Provider) Provision(ctx caddy.Context) error {
-	p.Provider.APIKey = caddy.NewReplacer().ReplaceAll(p.Provider.APIKey, "")
+	if p.Provider == nil {
+		p.Provider = new(leaseweb.Provider)
+	}
+	key, err := caddy.NewReplacer().ReplaceOrErr(p.APIKey, true, true)
+	if err != nil {
+		return fmt.Errorf("leaseweb: API key contains an empty or unknown placeholder")
+	}
+	p.APIKey = key
+	if p.APIKey == "" {
+		return fmt.Errorf("leaseweb: missing API key")
+	}
 	return nil
 }
 
-// TODO: This is just an example. Update accordingly.
-// UnmarshalCaddyfile sets up the DNS provider from Caddyfile tokens. Syntax:
+// UnmarshalCaddyfile sets up the provider. Syntax:
 //
-// providername [<api_token>] {
-//     api_token <api_token>
-// }
+//	leaseweb [<api_key>] {
+//	    api_key <api_key>
+//	}
 //
-// **THIS IS JUST AN EXAMPLE AND NEEDS TO BE CUSTOMIZED.**
+// You can also use api_token in the block, which matches the JSON field name.
 func (p *Provider) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
+	if p.Provider == nil {
+		p.Provider = new(leaseweb.Provider)
+	}
 	for d.Next() {
-		if d.NextArg() {
-			p.Provider.APIKey = d.Val()
-		}
-		if d.NextArg() {
+		args := d.RemainingArgs()
+		if len(args) > 1 {
 			return d.ArgErr()
 		}
-		for nesting := d.Nesting(); d.NextBlock(nesting); {
+		if len(args) == 1 {
+			if p.APIKey != "" {
+				return d.Err("API key already set")
+			}
+			p.APIKey = args[0]
+		}
+		for d.NextBlock(0) {
 			switch d.Val() {
-			case "api_key":
-				if p.Provider.APIKey != "" {
-					return d.Err("API token already set")
+			case "api_key", "api_token":
+				if p.APIKey != "" {
+					return d.Err("API key already set")
 				}
-				p.Provider.APIKey = d.Val()
-				if d.NextArg() {
+				if !d.AllArgs(&p.APIKey) {
 					return d.ArgErr()
 				}
 			default:
-				return d.Errf("unrecognized subdirective '%s'", d.Val())
+				return d.Errf("unrecognized subdirective %q", d.Val())
 			}
 		}
 	}
-	if p.Provider.APIKey == "" {
-		return d.Err("missing API token")
+	if p.APIKey == "" {
+		return d.Err("missing API key")
 	}
 	return nil
 }
 
-// Interface guards
 var (
+	_ caddy.Module          = (*Provider)(nil)
 	_ caddyfile.Unmarshaler = (*Provider)(nil)
 	_ caddy.Provisioner     = (*Provider)(nil)
+	_ libdns.RecordGetter   = (*Provider)(nil)
+	_ libdns.RecordAppender = (*Provider)(nil)
+	_ libdns.RecordSetter   = (*Provider)(nil)
+	_ libdns.RecordDeleter  = (*Provider)(nil)
 )
